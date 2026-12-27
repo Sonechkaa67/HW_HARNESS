@@ -1,0 +1,72 @@
+name: Streamlit check
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/streamlit-check.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '17 0,8,16 * * *'
+
+permissions: {}
+
+concurrency:
+  group: streamlit-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Установить Playwright
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check --only-binary=:all: \
+            --target "$RUNNER_TEMP/streamlit-check" playwright==1.62.0
+
+      - name: Открыть приложение и проверить форму загрузки
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/streamlit-check" python3 - <<'PY'
+          import re
+          from time import monotonic
+          from urllib.parse import urlsplit
+          from playwright.sync_api import Error, sync_playwright
+
+          url = "https://hwharness.streamlit.app/"
+          host = urlsplit(url).hostname
+          wake_label = re.compile(r"^(Yes,? get this app back up|Wake up(?: this app)?)[!.]?$", re.I)
+
+          def check_app(page):
+              page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+              deadline = monotonic() + 240
+              waking = False
+              while monotonic() < deadline:
+                  for frame in page.frames:
+                      origin = urlsplit(frame.url)
+                      if origin.scheme != "https" or origin.hostname not in (host, "share.streamlit.io"):
+                          continue
+                      try:
+                          title = frame.get_by_role("heading", name="Судебная хронология")
+                          form = frame.get_by_role("region", name="Материалы дела")
+                          if origin.hostname == host and title.is_visible() and form.is_visible():
+                              print("Готово. Судебная хронология и форма загрузки доступны.")
+                              return
+                          if not waking:
+                              wake = frame.get_by_text(wake_label).first
+                              if wake.is_visible():
+                                  print("Приложение спит. Запрашиваю запуск.")
+                                  wake.click(timeout=10_000)
+                                  waking = True
+                      except Error:
+                          if not frame.is_detached():
+                              raise
+                  page.wait_for_timeout(2_000)
+              raise SystemExit("::error::Форма загрузки не появилась за 4 минуты. Проверьте приложение в Streamlit.")
+
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch(channel="chrome", headless=True)
+              try:
+                  check_app(browser.new_page(locale="en-US"))
+              finally:
+                  browser.close()
+          PY
