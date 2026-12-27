@@ -101,3 +101,6 @@ Word / PDF
 python -m pip install "pytest>=8,<10" "pypdf>=4"
 python -m pytest -q
 ```
+## Демонстрация
+
+https://github.com/user-attachments/assets/b8ef29f4-1e4c-4505-b086-dd7700183582
