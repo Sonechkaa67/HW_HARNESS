@@ -488,9 +488,6 @@ with timeline:
             from core.chart import gantt
 
             fig = gantt(dated)
-            st.caption(
-                "На шкале показаны только даты событий. Промежутки между ними сжаты."
-            )
             selection = st.plotly_chart(
                 fig,
                 config={"displayModeBar": False},
